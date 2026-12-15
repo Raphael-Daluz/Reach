@@ -10,12 +10,14 @@ test("host checks validate input and invoke ping without a shell", async () => {
   const localRequire = createRequire(filename);
   const calls = [];
   let failure = false;
+  let launchError = false;
   const moduleObject = { exports: {} };
   const sandbox = {
     module: moduleObject, __dirname: path.dirname(filename), process, console,
     require: (name) => name === "child_process" ? {
       execFile(file, args, options, done) {
         calls.push({ file, args, options });
+        if (launchError) throw Object.assign(new Error("spawn EPERM"), { code: "EPERM" });
         done(failure ? new Error("timeout") : null,
           failure ? "" : "1 received, time=1 ms", failure ? "no reply" : "");
       }
@@ -46,6 +48,13 @@ test("host checks validate input and invoke ping without a shell", async () => {
     failure = true;
     const down = await submit("example.com");
     assert.match(await down.text(), /class="status">down/);
+    launchError = true;
+    const denied = await submit("127.0.0.1");
+    assert.equal(denied.status, 200);
+    const deniedPage = await denied.text();
+    assert.match(deniedPage, /class="status">error/);
+    assert.match(deniedPage, /host was not checked/);
+    assert.doesNotMatch(deniedPage, /spawn EPERM/);
     assert.deepEqual(await (await fetch(base + "/health")).json(), { ok: true });
   } finally {
     server.closeAllConnections();

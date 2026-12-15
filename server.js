@@ -91,12 +91,20 @@ app.post("/", (req, res) => {
   if (!isValidHost(host)) {
     return res.status(400).type("html").send(page("Enter one hostname or IP address.", null));
   }
-  execFile("ping", ["-c", "1", "-W", "2", "--", host],
-    { timeout: 4000, maxBuffer: 64 * 1024, shell: false }, (err, stdout, stderr) => {
-    const detail = (stdout || stderr || (err && err.message) || "no reply").slice(0, 800);
-    const status = err ? "down" : "up";
+  const finish = (err, stdout = "", stderr = "") => {
+    const launchError = err && ["EPERM", "EACCES", "ENOENT"].includes(err.code);
+    const detail = launchError
+      ? "Ping could not start on this server. The host was not checked."
+      : (stdout || stderr || (err && err.message) || "no reply").slice(0, 800);
+    const status = launchError ? "error" : err ? "down" : "up";
     res.type("html").send(page(null, { host, status, detail }));
-  });
+  };
+  try {
+    execFile("ping", ["-c", "1", "-W", "2", "--", host],
+      { timeout: 4000, maxBuffer: 64 * 1024, shell: false }, finish);
+  } catch (err) {
+    finish(err);
+  }
 });
 
 const port = Number(process.env.PORT || 3000);
